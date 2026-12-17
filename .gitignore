@@ -1,0 +1,32 @@
+# dependencies
+/node_modules
+/.pnp
+.pnp.*
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# local environment and caches
+.env*
+!.env.example
+.npm-cache/
+.cache/
+*.tsbuildinfo
+next-env.d.ts
+
+# testing / QA
+/qa-artifacts/
+/playwright-report/
+/test-results/
+
+# misc
+.DS_Store
+Thumbs.db
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
