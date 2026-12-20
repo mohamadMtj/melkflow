@@ -10,7 +10,7 @@ const TONE_CLASSES = {
   accent: "border-amber-200 bg-amber-50 text-amber-900",
 };
 
-export function Badge({ tone = "neutral", dot = false, className, children }) {
+export function Badge({ tone = "neutral", dot = false, className, children, ...props }) {
   return (
     <span
       className={cn(
@@ -18,9 +18,12 @@ export function Badge({ tone = "neutral", dot = false, className, children }) {
         TONE_CLASSES[tone] || TONE_CLASSES.neutral,
         className,
       )}
+      {...props}
     >
       {dot ? <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" /> : null}
-      <span className="truncate">{children}</span>
+      <span className="inline-flex min-w-0 items-center gap-1 truncate [&>svg]:shrink-0">
+        {children}
+      </span>
     </span>
   );
 }

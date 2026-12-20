@@ -1,12 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
+  AlertCircle,
   ArrowUpLeft,
   CheckCircle2,
   MapPin,
+  RefreshCw,
+  ShieldAlert,
   Sparkles,
   Target,
   XCircle,
@@ -19,8 +22,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Checkbox } from "@/components/ui/form";
+import { PageLoading } from "@/components/ui/loading-state";
 import { CustomerPriorityBadge, PropertyStatusBadge } from "@/components/ui/status-badge";
 import { DEAL_TYPES, PROPERTY_TYPES } from "@/data/constants";
+import { apiFetch } from "@/lib/api-client";
 import {
   faNumber,
   formatLocations,
@@ -33,46 +38,122 @@ import { useAppState } from "@/providers/app-provider";
 import { useToast } from "@/providers/toast-provider";
 
 export default function MatchingPage() {
-  const { customers, properties, proposeProperty } = useAppState();
+  const { hasPerm } = useAppState();
   const { toast } = useToast();
+
+  const canPropose = hasPerm("customers.interactions.create");
+  const canShare = hasPerm("sharing.create");
+
+  const [customers, setCustomers] = useState([]);
+  const [properties, setProperties] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [errorState, setErrorState] = useState(null);
+  const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [activeOnly, setActiveOnly] = useState(true);
+  const [proposingId, setProposingId] = useState(null);
+
+  const loadMatching = useCallback(async () => {
+    setLoading(true);
+    setErrorState(null);
+    const res = await apiFetch(`/api/matching?activeOnly=${activeOnly ? "true" : "false"}`);
+    if (!res.ok) {
+      setErrorState({ status: res.status, message: res.message });
+      setCustomers([]);
+      setProperties([]);
+    } else {
+      const custList = res.data.customers || [];
+      setCustomers(custList);
+      setProperties(res.data.properties || []);
+      setSelectedCustomerId((prev) =>
+        custList.some((c) => c.id === prev)
+          ? prev
+          : custList.find((c) => c.status !== "closed")?.id || custList[0]?.id || "",
+      );
+    }
+    setLoading(false);
+  }, [activeOnly]);
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      loadMatching();
+    });
+  }, [loadMatching]);
 
   const activeCustomers = useMemo(
     () => customers.filter((customer) => customer.status !== "closed"),
     [customers],
   );
 
-  const [selectedCustomerId, setSelectedCustomerId] = useState(
-    () => activeCustomers[0]?.id || customers[0]?.id || "",
-  );
-  const [activeOnly, setActiveOnly] = useState(true);
-
   const selectedCustomer =
     customers.find((item) => item.id === selectedCustomerId) || activeCustomers[0] || null;
 
   const rankedMatches = useMemo(() => {
-    if (!selectedCustomer) return [];
+    if (!selectedCustomer?.requirements) return [];
     return getTopPropertyMatches(properties, selectedCustomer, {
       activeOnly,
       limit: 12,
     });
   }, [activeOnly, properties, selectedCustomer]);
 
-  function handlePropose(property) {
-    if (!selectedCustomer) return;
-    const result = proposeProperty(selectedCustomer.id, property.id);
-    if (result.ok) {
-      toast({
-        title: "فایل به مشتری پیشنهاد شد",
-        description: `«${property.title}» در تاریخچه ${selectedCustomer.name} ثبت شد.`,
-        tone: "success",
+  async function handlePropose(property) {
+    if (!selectedCustomer || proposingId) return;
+    setProposingId(property.id);
+    try {
+      const res = await apiFetch(`/api/customers/${selectedCustomer.id}/interactions`, {
+        method: "POST",
+        body: {
+          type: "proposal",
+          title: "پیشنهاد ملک به مشتری",
+          note: `${property.title} به‌عنوان گزینه مناسب به مشتری پیشنهاد شد.`,
+          propertyId: property.id,
+        },
       });
-    } else if (result.reason === "already_proposed") {
-      toast({
-        title: "قبلاً پیشنهاد شده است",
-        description: `این فایل پیش‌تر به ${selectedCustomer.name} پیشنهاد شده بود.`,
-        tone: "info",
-      });
+      if (res.ok) {
+        setCustomers((prev) =>
+          prev.map((customer) =>
+            customer.id === selectedCustomer.id
+              ? {
+                  ...customer,
+                  interactions: [
+                    ...(customer.interactions || []),
+                    { id: res.data.interaction.id, type: "proposal", propertyId: property.id },
+                  ],
+                }
+              : customer,
+          ),
+        );
+        toast({
+          title: "فایل به مشتری پیشنهاد شد",
+          description: `«${property.title}» در تاریخچه ${selectedCustomer.name} ثبت شد.`,
+          tone: "success",
+        });
+      } else if (res.code === "ALREADY_PROPOSED") {
+        toast({
+          title: "قبلاً پیشنهاد شده است",
+          description: `این فایل پیش‌تر به ${selectedCustomer.name} پیشنهاد شده بود.`,
+          tone: "info",
+        });
+      } else {
+        toast({ title: "پیشنهاد ملک ممکن نشد", description: res.message, tone: "error" });
+      }
+    } finally {
+      setProposingId(null);
     }
+  }
+
+  if (errorState?.status === 403) {
+    return (
+      <EmptyState
+        icon={ShieldAlert}
+        title="دسترسی به تطبیق هوشمند مجاز نیست"
+        description={errorState.message}
+        action={
+          <Button href="/dashboard" variant="secondary">
+            بازگشت به داشبورد
+          </Button>
+        }
+      />
+    );
   }
 
   return (
@@ -90,10 +171,23 @@ export default function MatchingPage() {
         }
       />
 
-      {!customers.length ? (
+      {loading ? (
+        <PageLoading label="در حال محاسبه تطبیق‌ها..." />
+      ) : errorState ? (
+        <EmptyState
+          icon={AlertCircle}
+          title="دریافت اطلاعات تطبیق ممکن نشد"
+          description={errorState.message}
+          action={
+            <Button variant="secondary" icon={RefreshCw} onClick={loadMatching}>
+              تلاش مجدد
+            </Button>
+          }
+        />
+      ) : !activeCustomers.length ? (
         <EmptyState
           icon={Target}
-          title="مشتری‌ای برای تطبیق وجود ندارد"
+          title="مشتری فعالی برای تطبیق وجود ندارد"
           description="ابتدا یک مشتری با نیازهای مشخص ثبت کنید."
           action={
             <Button href="/customers" variant="secondary">
@@ -135,9 +229,9 @@ export default function MatchingPage() {
                           <CustomerPriorityBadge priority={customer.priority} />
                         </div>
                         <p className="mt-0.5 truncate text-[11px] text-muted">
-                          {DEAL_TYPES[customer.requirements?.dealType]} ·{" "}
-                          {PROPERTY_TYPES[customer.requirements?.propertyType]} ·{" "}
-                          {getRequirementBudgetLabel(customer.requirements)}
+                          {customer.requirements
+                            ? `${DEAL_TYPES[customer.requirements.dealType]} · ${PROPERTY_TYPES[customer.requirements.propertyType]} · ${getRequirementBudgetLabel(customer.requirements)}`
+                            : "بدون معیار ثبت‌شده"}
                         </p>
                       </div>
                     </button>
@@ -150,28 +244,32 @@ export default function MatchingPage() {
               <Card className="p-4 sm:p-5">
                 <p className="text-xs font-semibold text-muted">خلاصه نیازهای مشتری</p>
                 <p className="mt-1 text-base font-bold text-ink">{selectedCustomer.name}</p>
-                <dl className="mt-3 space-y-2 text-xs">
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-muted">بودجه:</dt>
-                    <dd className="font-semibold text-ink">
-                      {getRequirementBudgetLabel(selectedCustomer.requirements)}
-                    </dd>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-muted">مناطق:</dt>
-                    <dd className="font-medium text-ink-soft">
-                      {formatLocations(selectedCustomer.requirements?.locations)}
-                    </dd>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-muted">حداقل متراژ:</dt>
-                    <dd className="font-medium text-ink-soft">
-                      {selectedCustomer.requirements?.minArea
-                        ? `${faNumber(selectedCustomer.requirements.minArea)} متر`
-                        : "نامشخص"}
-                    </dd>
-                  </div>
-                </dl>
+                {selectedCustomer.requirements ? (
+                  <dl className="mt-3 space-y-2 text-xs">
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-muted">بودجه:</dt>
+                      <dd className="font-semibold text-ink">
+                        {getRequirementBudgetLabel(selectedCustomer.requirements)}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-muted">مناطق:</dt>
+                      <dd className="font-medium text-ink-soft">
+                        {formatLocations(selectedCustomer.requirements.locations)}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-muted">حداقل متراژ:</dt>
+                      <dd className="font-medium text-ink-soft">
+                        {selectedCustomer.requirements.minArea
+                          ? `${faNumber(selectedCustomer.requirements.minArea)} متر`
+                          : "نامشخص"}
+                      </dd>
+                    </div>
+                  </dl>
+                ) : (
+                  <p className="mt-2 text-xs text-muted">معیاری برای این مشتری ثبت نشده است.</p>
+                )}
                 <div className="mt-4 border-t border-line pt-3">
                   <Link
                     href={`/customers/${selectedCustomer.id}`}
@@ -268,21 +366,30 @@ export default function MatchingPage() {
 
                         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
                           <div className="flex flex-wrap items-center gap-2">
-                            <Button
-                              size="sm"
-                              variant={alreadyProposed ? "subtle" : "primary"}
-                              icon={Sparkles}
-                              onClick={() => handlePropose(property)}
-                            >
-                              {alreadyProposed ? "پیشنهاد شده" : "پیشنهاد به مشتری"}
-                            </Button>
-                            <SharePropertyButton
-                              property={property}
-                              variant="secondary"
-                              size="sm"
-                              showLabel
-                              label="کپی لینک"
-                            />
+                            {canPropose ? (
+                              <Button
+                                size="sm"
+                                variant={alreadyProposed ? "subtle" : "primary"}
+                                icon={Sparkles}
+                                disabled={proposingId === property.id}
+                                onClick={() => handlePropose(property)}
+                              >
+                                {alreadyProposed
+                                  ? "پیشنهاد شده"
+                                  : proposingId === property.id
+                                    ? "در حال ثبت..."
+                                    : "پیشنهاد به مشتری"}
+                              </Button>
+                            ) : null}
+                            {canShare && property.status !== "draft" && property.status !== "archived" ? (
+                              <SharePropertyButton
+                                property={property}
+                                variant="secondary"
+                                size="sm"
+                                showLabel
+                                label="کپی لینک"
+                              />
+                            ) : null}
                           </div>
                           <Button
                             href={`/properties/${property.id}`}

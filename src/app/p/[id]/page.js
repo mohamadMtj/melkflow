@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useState } from "react";
+import { use, useCallback, useEffect, useState } from "react";
 import {
   Bath,
   BedDouble,
@@ -24,36 +24,69 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input, Textarea } from "@/components/ui/form";
+import { PageLoading } from "@/components/ui/loading-state";
 import { PropertyStatusBadge } from "@/components/ui/status-badge";
 import { DEAL_TYPES, PROPERTY_TYPES } from "@/data/constants";
+import { apiFetch } from "@/lib/api-client";
 import { faNumber, formatArea, formatPhone, getPropertyPriceLines } from "@/lib/format";
 import { buildWhatsAppUrl } from "@/lib/share";
-import { useAppState } from "@/providers/app-provider";
 import { useToast } from "@/providers/toast-provider";
 
 export default function PublicPropertyPage({ params }) {
-  const { id } = use(params);
-  const { properties, team, workspace } = useAppState();
+  const { id: token } = use(params);
   const { toast } = useToast();
+
+  const [shareData, setShareData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState("");
 
   const [visitorName, setVisitorName] = useState("");
   const [visitorPhone, setVisitorPhone] = useState("");
   const [visitorNote, setVisitorNote] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
   const [submitted, setSubmitted] = useState(false);
 
-  const property = properties.find((item) => item.id === id);
+  const loadShare = useCallback(async () => {
+    setLoading(true);
+    setErrorMessage("");
+    const result = await apiFetch(`/api/public/shares/${encodeURIComponent(token)}`);
+    if (!result.ok) {
+      setShareData(null);
+      setErrorMessage(result.message || "لینک معرفی ملک معتبر نیست یا منقضی شده است.");
+    } else {
+      setShareData(result.data);
+    }
+    setLoading(false);
+  }, [token]);
 
-  if (!property) {
+  useEffect(() => {
+    queueMicrotask(() => {
+      loadShare();
+    });
+  }, [loadShare]);
+
+  if (loading) {
+    return (
+      <div className="min-h-dvh bg-background px-4 py-16">
+        <div className="mx-auto max-w-4xl">
+          <PageLoading label="در حال بارگذاری معرفی ملک..." />
+        </div>
+      </div>
+    );
+  }
+
+  if (!shareData?.property) {
     return (
       <div className="min-h-dvh bg-background px-4 py-16">
         <div className="mx-auto max-w-xl">
           <EmptyState
             icon={Building2}
             title="صفحه ملک در دسترس نیست"
-            description="لینک معرفی ملک معتبر نیست یا این فایل از فهرست خارج شده است."
+            description={errorMessage || "لینک معرفی ملک معتبر نیست یا این فایل از فهرست خارج شده است."}
             action={
-              <Button href="/properties" variant="secondary">
-                بازگشت به ملک‌فلو
+              <Button href="/login" variant="secondary">
+                ورود به ملک‌فلو
               </Button>
             }
           />
@@ -62,8 +95,10 @@ export default function PublicPropertyPage({ params }) {
     );
   }
 
-  const agent = team.find((member) => member.id === property.agentId) || team[0];
+  const { property, workspace, agent } = shareData;
   const priceLines = getPropertyPriceLines(property);
+  const currentUrl =
+    typeof window !== "undefined" ? `${window.location.origin}/p/${token}` : `/p/${token}`;
 
   const specs = [
     { label: "متراژ", value: formatArea(property.area), icon: Ruler },
@@ -92,15 +127,38 @@ export default function PublicPropertyPage({ params }) {
     },
   ].filter(Boolean);
 
-  function handleInquirySubmit(event) {
+  async function handleInquirySubmit(event) {
     event.preventDefault();
-    if (!visitorName.trim() || !visitorPhone.trim()) return;
-    setSubmitted(true);
-    toast({
-      title: "درخواست بازدید ثبت شد",
-      description: "مشاور مسئول به‌زودی با شما تماس می‌گیرد.",
-      tone: "success",
-    });
+    if (submitting || !visitorName.trim() || !visitorPhone.trim()) return;
+    setSubmitting(true);
+    setSubmitError("");
+    try {
+      const result = await apiFetch(`/api/public/shares/${encodeURIComponent(token)}/inquiries`, {
+        method: "POST",
+        body: {
+          name: visitorName.trim(),
+          phone: visitorPhone.trim(),
+          note: visitorNote.trim(),
+        },
+      });
+      if (!result.ok) {
+        setSubmitError(result.message);
+        toast({
+          title: "ثبت درخواست ممکن نشد",
+          description: result.message,
+          tone: "error",
+        });
+        return;
+      }
+      setSubmitted(true);
+      toast({
+        title: "درخواست بازدید ثبت شد",
+        description: "مشاور مسئول به‌زودی با شما تماس می‌گیرد.",
+        tone: "success",
+      });
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   const whatsappUrl = agent?.phone
@@ -115,11 +173,15 @@ export default function PublicPropertyPage({ params }) {
       <header className="border-b border-line bg-white/90 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
           <div className="flex items-center gap-3">
-            <Logo href="/dashboard" subtitle={false} />
-            <span className="hidden h-5 w-px bg-line sm:inline-block" aria-hidden="true" />
-            <span className="hidden text-xs font-semibold text-muted sm:inline">
-              {workspace?.name}
-            </span>
+            <Logo href="/" subtitle={false} />
+            {workspace?.name ? (
+              <>
+                <span className="hidden h-5 w-px bg-line sm:inline-block" aria-hidden="true" />
+                <span className="hidden text-xs font-semibold text-muted sm:inline">
+                  {workspace.name}
+                </span>
+              </>
+            ) : null}
           </div>
           <div className="flex items-center gap-2">
             <span className="rounded-full bg-ivory-100 px-3 py-1 text-xs font-semibold text-ink-soft">
@@ -127,10 +189,11 @@ export default function PublicPropertyPage({ params }) {
             </span>
             <SharePropertyButton
               property={property}
+              shareUrl={currentUrl}
               variant="secondary"
               size="sm"
               showLabel
-              label="اشتراک‌گذاری"
+              label="کپی لینک"
             />
           </div>
         </div>
@@ -146,6 +209,7 @@ export default function PublicPropertyPage({ params }) {
           <h1 className="text-2xl font-extrabold leading-snug text-ink sm:text-3xl">
             {property.title}
           </h1>
+          {/* Approved privacy rule: show city and district ONLY; never expose exact street address. */}
           <p className="inline-flex items-center gap-1.5 text-sm text-muted">
             <MapPin className="size-4 text-amber-600" aria-hidden="true" />
             {property.city}، {property.district}
@@ -223,29 +287,32 @@ export default function PublicPropertyPage({ params }) {
                   <div className="min-w-0">
                     <p className="truncate text-sm font-bold text-ink">{agent.name}</p>
                     <p className="text-xs text-muted">
-                      {agent.title} · {workspace?.name}
+                      {agent.title}
+                      {workspace?.name ? ` · ${workspace.name}` : ""}
                     </p>
                   </div>
                 </div>
-                <div className="mt-5 grid grid-cols-2 gap-2.5">
-                  {agent.phone ? (
-                    <Button href={`tel:${agent.phone}`} variant="primary" icon={Phone} size="sm">
-                      تماس تلفنی
-                    </Button>
-                  ) : null}
-                  {whatsappUrl ? (
-                    <Button
-                      href={whatsappUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      variant="secondary"
-                      icon={MessageCircle}
-                      size="sm"
-                    >
-                      واتساپ
-                    </Button>
-                  ) : null}
-                </div>
+                {agent.phone || whatsappUrl ? (
+                  <div className="mt-5 grid grid-cols-2 gap-2.5">
+                    {agent.phone ? (
+                      <Button href={`tel:${agent.phone}`} variant="primary" icon={Phone} size="sm">
+                        تماس تلفنی
+                      </Button>
+                    ) : null}
+                    {whatsappUrl ? (
+                      <Button
+                        href={whatsappUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        variant="secondary"
+                        icon={MessageCircle}
+                        size="sm"
+                      >
+                        واتساپ
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
                 {agent.phone ? (
                   <p className="mt-3 text-center text-xs text-muted" dir="ltr">
                     {formatPhone(agent.phone)}
@@ -267,6 +334,14 @@ export default function PublicPropertyPage({ params }) {
                 </div>
               ) : (
                 <form onSubmit={handleInquirySubmit} className="mt-4 space-y-3.5">
+                  {submitError ? (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger"
+                    >
+                      {submitError}
+                    </div>
+                  ) : null}
                   <Input
                     label="نام و نام خانوادگی"
                     required
@@ -290,8 +365,8 @@ export default function PublicPropertyPage({ params }) {
                     onChange={(event) => setVisitorNote(event.target.value)}
                     placeholder="مثلاً امکان بازدید عصر پنجشنبه..."
                   />
-                  <Button type="submit" className="w-full" icon={Send}>
-                    ارسال درخواست بازدید
+                  <Button type="submit" className="w-full" icon={Send} disabled={submitting}>
+                    {submitting ? "در حال ارسال..." : "ارسال درخواست بازدید"}
                   </Button>
                 </form>
               )}

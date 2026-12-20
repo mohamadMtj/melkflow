@@ -5,15 +5,17 @@ import { usePathname } from "next/navigation";
 import {
   Building2,
   CalendarClock,
+  Handshake,
   LayoutDashboard,
+  MapPinCheck,
   Settings2,
+  Sparkles,
   Target,
   UserCog,
   UsersRound,
   X,
 } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
-import { getFollowupCounts } from "@/lib/followups";
 import { cn } from "@/lib/cn";
 import { faNumber } from "@/lib/format";
 import { TEAM_ROLE_META } from "@/data/constants";
@@ -24,8 +26,11 @@ const NAV_SECTIONS = [
     label: "فضای کاری",
     items: [
       { href: "/dashboard", label: "داشبورد", icon: LayoutDashboard },
+      { href: "/intelligence", label: "هوش ملک‌فلو", icon: Sparkles },
       { href: "/properties", label: "فایل‌های ملکی", icon: Building2 },
-      { href: "/customers", label: "مشتریان", icon: UsersRound },
+      { href: "/customers", label: "افراد و مشتریان", icon: UsersRound },
+      { href: "/visits", label: "بازدیدها", icon: MapPinCheck },
+      { href: "/transactions", label: "معاملات", icon: Handshake },
       { href: "/matching", label: "تطبیق هوشمند", icon: Target },
       { href: "/follow-ups", label: "پیگیری‌ها", icon: CalendarClock, badge: "followups" },
     ],
@@ -46,9 +51,8 @@ function isActivePath(pathname, href) {
 
 export function SidebarContent({ isMobile = false, onClose, onNavigate, closeButtonRef }) {
   const pathname = usePathname();
-  const { workspace, currentUser, followups, isAuthenticated } = useAppState();
-  const followupCounts = getFollowupCounts(followups);
-  const dueFollowups = followupCounts.overdue + followupCounts.today;
+  const { workspace, currentUser, followupSummary, isAuthenticated } = useAppState();
+  const dueFollowups = followupSummary?.dueCount || 0;
 
   return (
     <div

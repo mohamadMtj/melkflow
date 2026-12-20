@@ -149,3 +149,96 @@ export const IMAGE_LIBRARY = [
 ];
 
 export const VILLA_OR_APARTMENT_TYPES = ["apartment", "villa"];
+
+export const PERSON_ROLE_META = {
+  buyer: { label: "خریدار", tone: "info" },
+  seller: { label: "فروشنده", tone: "warning" },
+  tenant: { label: "مستأجر", tone: "success" },
+};
+
+export const PERSON_ROLE_OPTIONS = Object.entries(PERSON_ROLE_META).map(([value, meta]) => ({
+  value,
+  ...meta,
+}));
+
+export const ROLE_SOURCE_META = {
+  manual: { label: "تأییدشده", tone: "success" },
+  inferred: { label: "استنباط‌شده", tone: "warning" },
+};
+
+export const PROPERTY_RELATIONSHIP_META = {
+  legal_owner: { label: "مالک قانونی", tone: "navy", group: "ownership" },
+  seller: { label: "فروشنده", tone: "warning", group: "ownership" },
+  landlord: { label: "موجر", tone: "info", group: "ownership" },
+  representative: { label: "نماینده قانونی", tone: "neutral", group: "ownership" },
+  agency_listing: { label: "سپرده‌گذاری آژانس", tone: "accent", group: "agency" },
+};
+
+export const PROPERTY_RELATIONSHIP_OPTIONS = Object.entries(PROPERTY_RELATIONSHIP_META).map(
+  ([value, meta]) => ({ value, label: meta.label, tone: meta.tone, group: meta.group }),
+);
+
+export const VISIT_STATUS_META = {
+  scheduled: { label: "زمان‌بندی‌شده", tone: "info" },
+  completed: { label: "انجام‌شده", tone: "success" },
+  cancelled: { label: "لغوشده", tone: "danger" },
+  no_show: { label: "عدم حضور", tone: "neutral" },
+};
+
+export const VISIT_STATUS_OPTIONS = Object.entries(VISIT_STATUS_META).map(([value, meta]) => ({
+  value,
+  ...meta,
+}));
+
+export const VISIT_INTEREST_META = {
+  none: { label: "بدون نظر", tone: "neutral" },
+  low: { label: "کم", tone: "neutral" },
+  medium: { label: "متوسط", tone: "warning" },
+  high: { label: "زیاد", tone: "success" },
+};
+
+export const VISIT_INTEREST_OPTIONS = Object.entries(VISIT_INTEREST_META).map(([value, meta]) => ({
+  value,
+  ...meta,
+}));
+
+export const VISIT_DECISION_META = {
+  liked: { label: "پسندیده", tone: "success" },
+  considering: { label: "در حال بررسی", tone: "warning" },
+  rejected: { label: "رد شده", tone: "danger" },
+};
+
+export const VISIT_DECISION_OPTIONS = Object.entries(VISIT_DECISION_META).map(([value, meta]) => ({
+  value,
+  ...meta,
+}));
+
+export const TRANSACTION_STATUS_META = {
+  pending: { label: "در جریان", tone: "warning" },
+  completed: { label: "نهایی‌شده", tone: "success" },
+  cancelled: { label: "لغو / برگشت‌خورده", tone: "danger" },
+};
+
+export const TRANSACTION_STATUS_OPTIONS = Object.entries(TRANSACTION_STATUS_META).map(
+  ([value, meta]) => ({ value, ...meta }),
+);
+
+export const TRANSACTION_PARTY_ROLE_META = {
+  buyer: { label: "خریدار", tone: "info" },
+  seller: { label: "فروشنده", tone: "warning" },
+  landlord: { label: "موجر", tone: "navy" },
+  tenant: { label: "مستأجر", tone: "success" },
+  representative: { label: "نماینده", tone: "neutral" },
+};
+
+export const TRANSACTION_PARTY_ROLE_OPTIONS = Object.entries(TRANSACTION_PARTY_ROLE_META).map(
+  ([value, meta]) => ({ value, ...meta }),
+);
+
+export const TIMELINE_SOURCE_META = {
+  interaction: { label: "تعاملات", tone: "info" },
+  visit: { label: "بازدیدها", tone: "navy" },
+  followup: { label: "پیگیری‌ها", tone: "warning" },
+  transaction: { label: "معاملات", tone: "success" },
+  property_relationship: { label: "مالکیت و سپرده‌گذاری", tone: "accent" },
+};

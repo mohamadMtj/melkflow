@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -31,6 +31,7 @@ import {
   PROPERTY_STATUS_OPTIONS,
   PROPERTY_TYPES,
 } from "@/data/constants";
+import { apiFetch } from "@/lib/api-client";
 import { faNumber, formatToman } from "@/lib/format";
 import { useAppState } from "@/providers/app-provider";
 import { useToast } from "@/providers/toast-provider";
@@ -388,13 +389,12 @@ function SummaryPanel({ form }) {
 export function PropertyWizard({ mode = "create", property = null }) {
   const router = useRouter();
   const { toast } = useToast();
-  const {
-    addProperty,
-    updateProperty,
-    currentUserId,
-    team,
-    preferences,
-  } = useAppState();
+  const { currentUser, preferences, getScope } = useAppState();
+  const currentUserId = currentUser?.id || "";
+  const canAssignOthers = getScope("properties")?.manageScope === "workspace";
+
+  const [assignees, setAssignees] = useState([]);
+  const [submitting, setSubmitting] = useState(false);
 
   const [form, setForm] = useState(() =>
     createFormState({
@@ -409,10 +409,31 @@ export function PropertyWizard({ mode = "create", property = null }) {
   const errorSummaryRef = useRef(null);
   const formTopRef = useRef(null);
 
+  const effectiveAgentId = form.agentId || currentUserId;
+
+  useEffect(() => {
+    if (!canAssignOthers) return;
+    let active = true;
+    apiFetch("/api/team/assignees").then((res) => {
+      if (!active) return;
+      if (res.ok && Array.isArray(res.data?.assignees)) {
+        setAssignees(res.data.assignees);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [canAssignOthers]);
+
   const selectedImages = form.images || [];
   const typeImages = getTypeImages(form.propertyType);
   const isResidential = RESIDENTIAL_TYPES.includes(form.propertyType);
-  const activeAgents = team.filter((member) => member.status === "active");
+  const activeAgents =
+    canAssignOthers && assignees.length
+      ? assignees
+      : currentUser
+        ? [{ id: currentUser.id, name: currentUser.name }]
+        : [];
   const statusOptions =
     mode === "edit"
       ? PROPERTY_STATUS_OPTIONS
@@ -509,8 +530,9 @@ export function PropertyWizard({ mode = "create", property = null }) {
     if (Object.keys(nextErrors).length) focusOnErrors();
   }
 
-  function handleStepSubmit(event) {
+  async function handleStepSubmit(event) {
     event.preventDefault();
+    if (submitting) return;
 
     if (step < 3) {
       const nextErrors = validateStep(step, form);
@@ -524,7 +546,12 @@ export function PropertyWizard({ mode = "create", property = null }) {
       return;
     }
 
-    const finalErrors = { ...validateStep(1, form), ...validateStep(2, form), ...validateStep(3, form) };
+    const finalForm = { ...form, agentId: effectiveAgentId };
+    const finalErrors = {
+      ...validateStep(1, finalForm),
+      ...validateStep(2, finalForm),
+      ...validateStep(3, finalForm),
+    };
     if (Object.keys(finalErrors).length) {
       showErrors(finalErrors);
       return;
@@ -558,30 +585,61 @@ export function PropertyWizard({ mode = "create", property = null }) {
       monthlyRent: form.dealType === "rent" ? Number(form.monthlyRent) || 0 : null,
       amenities: form.amenities,
       images: form.images,
-      agentId: form.agentId,
+      ...(canAssignOthers && effectiveAgentId ? { agentId: effectiveAgentId } : {}),
     };
 
-    if (mode === "edit" && property) {
-      updateProperty(property.id, payload);
+    setSubmitting(true);
+    try {
+      if (mode === "edit" && property) {
+        const result = await apiFetch(`/api/properties/${property.id}`, {
+          method: "PATCH",
+          body: payload,
+        });
+        if (!result.ok) {
+          toast({
+            title: "ذخیره تغییرات ممکن نشد",
+            description: result.message,
+            tone: "error",
+          });
+          showErrors({ submit: result.message });
+          return;
+        }
+        toast({
+          title: "تغییرات فایل ذخیره شد",
+          description: `${payload.title} با موفقیت به‌روزرسانی شد.`,
+          tone: "success",
+        });
+        router.push(`/properties/${result.data.property.id}`);
+        router.refresh();
+        return;
+      }
+
+      const result = await apiFetch("/api/properties", {
+        method: "POST",
+        body: payload,
+      });
+      if (!result.ok) {
+        toast({
+          title: "ثبت ملک ممکن نشد",
+          description: result.message,
+          tone: "error",
+        });
+        showErrors({ submit: result.message });
+        return;
+      }
       toast({
-        title: "تغییرات فایل ذخیره شد",
-        description: `${payload.title} با موفقیت به‌روزرسانی شد.`,
+        title: form.status === "draft" ? "پیش‌نویس ملک ذخیره شد" : "ملک با موفقیت ثبت شد",
+        description:
+          form.status === "draft"
+            ? "می‌توانید بعداً اطلاعات را تکمیل و فایل را منتشر کنید."
+            : "صفحه جزئیات ملک و لینک معرفی امن آن آماده است.",
         tone: "success",
       });
-      router.push(`/properties/${property.id}`);
-      return;
+      router.push(`/properties/${result.data.property.id}`);
+      router.refresh();
+    } finally {
+      setSubmitting(false);
     }
-
-    const created = addProperty(payload);
-    toast({
-      title: form.status === "draft" ? "پیش‌نویس ملک ذخیره شد" : "ملک با موفقیت ثبت شد",
-      description:
-        form.status === "draft"
-          ? "می‌توانید بعداً اطلاعات را تکمیل و فایل را منتشر کنید."
-          : "صفحه جزئیات ملک و لینک معرفی آن آماده است.",
-      tone: "success",
-    });
-    router.push(`/properties/${created.id}`);
   }
 
   function handlePrevious() {
@@ -993,7 +1051,8 @@ export function PropertyWizard({ mode = "create", property = null }) {
                       <Select
                         label="مسئول فایل"
                         required
-                        value={form.agentId}
+                        disabled={!canAssignOthers}
+                        value={effectiveAgentId}
                         onChange={(event) => setField("agentId", event.target.value)}
                         error={errors.agentId}
                         options={activeAgents.map((member) => ({
@@ -1037,10 +1096,11 @@ export function PropertyWizard({ mode = "create", property = null }) {
                 <Button
                   type="submit"
                   size="md"
+                  disabled={submitting}
                   icon={step === 3 ? Save : null}
                   iconEnd={step < 3 ? ArrowLeft : null}
                 >
-                  {step < 3 ? "مرحله بعد" : submitLabel}
+                  {step < 3 ? "مرحله بعد" : submitting ? "در حال ذخیره..." : submitLabel}
                 </Button>
               </div>
             </div>

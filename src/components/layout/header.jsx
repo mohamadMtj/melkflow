@@ -21,18 +21,14 @@ import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { TEAM_ROLE_META } from "@/data/constants";
-import { todayKey } from "@/lib/dates";
-import {
-  getFollowupShortDueLabel,
-  getPendingFollowups,
-} from "@/lib/followups";
+import { getFollowupShortDueLabel } from "@/lib/followups";
 import { faNumber } from "@/lib/format";
 import { useAppState } from "@/providers/app-provider";
 
 export function Header({ onOpenSidebar }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
-  const { currentUser, followups, customers, preferences, clearAuthSession } = useAppState();
+  const { currentUser, followupSummary, preferences, clearAuthSession } = useAppState();
 
   async function handleLogout() {
     try {
@@ -49,18 +45,13 @@ export function Header({ onOpenSidebar }) {
     }
   }
 
-  const dueFollowups = getPendingFollowups(followups)
-    .filter((followup) => followup.dueDate <= todayKey())
-    .slice(0, 3);
-  const dueCount = getPendingFollowups(followups).filter(
-    (followup) => followup.dueDate <= todayKey(),
-  ).length;
+  const dueFollowups = followupSummary?.dueItems || [];
+  const dueCount = followupSummary?.dueCount || 0;
 
   const notificationItems = dueFollowups.map((followup) => {
-    const customer = customers.find((item) => item.id === followup.customerId);
     return {
       label: followup.title,
-      description: [customer?.name, getFollowupShortDueLabel(followup)]
+      description: [followup.customer?.name, getFollowupShortDueLabel(followup)]
         .filter(Boolean)
         .join(" · "),
       icon: Clock3,

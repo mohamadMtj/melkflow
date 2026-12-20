@@ -181,7 +181,7 @@ export function Select({
             aria-describedby={describedBy}
             className={cn(
               CONTROL_CLASSES,
-              "h-11 cursor-pointer appearance-none truncate px-3.5 pe-10",
+              "h-11 cursor-pointer appearance-none bg-none py-0 leading-normal truncate px-3.5 pe-10",
               !props.value && !props.defaultValue && placeholder ? "text-muted" : "",
               className,
             )}

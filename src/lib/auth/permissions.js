@@ -7,6 +7,8 @@ export const PERMISSION_GROUPS = [
       { key: "properties.create", label: "ثبت فایل جدید" },
       { key: "properties.edit", label: "ویرایش فایل و وضعیت" },
       { key: "properties.delete", label: "حذف فایل" },
+      { key: "properties.owners.view", label: "مشاهده مالک و سپرده‌گذار ملک" },
+      { key: "properties.owners.manage", label: "مدیریت مالک و سپرده‌گذار ملک" },
     ],
   },
   {
@@ -70,6 +72,29 @@ export const PERMISSION_GROUPS = [
       { key: "sharing.revoke", label: "لغو لینک عمومی ملک" },
     ],
   },
+  {
+    key: "visits",
+    label: "بازدیدهای ملکی",
+    permissions: [
+      { key: "visits.view", label: "مشاهده بازدیدها" },
+      { key: "visits.create", label: "ثبت بازدید جدید" },
+      { key: "visits.edit", label: "ویرایش و ثبت بازخورد بازدید" },
+      { key: "visits.private_notes.view", label: "مشاهده یادداشت محرمانه و استراتژی بازدید" },
+      { key: "visits.delete", label: "لغو بازدید" },
+    ],
+  },
+  {
+    key: "transactions",
+    label: "معاملات قطعی",
+    permissions: [
+      { key: "transactions.view", label: "مشاهده معاملات" },
+      { key: "transactions.create", label: "ثبت معامله جدید" },
+      { key: "transactions.edit", label: "ویرایش و تکمیل معامله" },
+      { key: "transactions.private.view", label: "مشاهده کمیسیون و یادداشت محرمانه معامله" },
+      { key: "transactions.cancel", label: "لغو معامله در جریان" },
+      { key: "transactions.reverse", label: "اصلاح یا برگشت معامله تکمیل‌شده" },
+    ],
+  },
 ];
 
 export const ALL_PERMISSION_KEYS = PERMISSION_GROUPS.flatMap((group) =>
@@ -88,6 +113,8 @@ export const DATA_SCOPE_RESOURCES = [
     supportsManage: true,
   },
   { key: "followups", label: "پیگیری‌ها", ownerField: "assigneeId", supportsManage: true },
+  { key: "visits", label: "بازدیدهای ملکی", ownerField: "agentId", supportsManage: true },
+  { key: "transactions", label: "معاملات قطعی", ownerField: "agentId", supportsManage: true },
   { key: "reports", label: "گزارش‌ها و داشبورد", ownerField: null, supportsManage: false },
 ];
 
@@ -108,6 +135,9 @@ export const PRESET_DEFINITIONS = {
       "followups.view",
       "followups.create",
       "followups.edit",
+      "visits.view",
+      "visits.create",
+      "visits.edit",
       "workspace.view",
     ],
     defaultViewScope: "own",
@@ -120,6 +150,8 @@ export const PRESET_DEFINITIONS = {
       "properties.view",
       "properties.create",
       "properties.edit",
+      "properties.owners.view",
+      "properties.owners.manage",
       "customers.view",
       "customers.create",
       "customers.edit",
@@ -128,6 +160,11 @@ export const PRESET_DEFINITIONS = {
       "followups.view",
       "followups.create",
       "followups.edit",
+      "visits.view",
+      "visits.create",
+      "visits.edit",
+      "transactions.view",
+      "transactions.create",
       "sharing.create",
       "team.view",
       "workspace.view",

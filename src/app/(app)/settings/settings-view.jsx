@@ -1,15 +1,17 @@
 "use client";
 
-import { useState } from "react";
-import { Building2, RotateCcw, Save, SlidersHorizontal, UserRound } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Building2, Save, SlidersHorizontal, UserRound } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Select, Textarea, Toggle } from "@/components/ui/form";
+import { PageLoading } from "@/components/ui/loading-state";
 import { TeamRoleBadge } from "@/components/ui/status-badge";
 import { Tabs } from "@/components/ui/tabs";
 import { PROPERTY_STATUS_OPTIONS } from "@/data/constants";
+import { apiFetch } from "@/lib/api-client";
 import { useAppState } from "@/providers/app-provider";
 import { useToast } from "@/providers/toast-provider";
 
@@ -20,16 +22,10 @@ const SETTINGS_TABS = [
 ];
 
 export function SettingsView({ initialTab = "workspace" }) {
-  const {
-    workspace,
-    currentUser,
-    preferences,
-    updateWorkspace,
-    updateProfile,
-    updatePreferences,
-    resetDemo,
-  } = useAppState();
+  const { workspace, currentUser, preferences, hasPerm, syncWorkspace } = useAppState();
   const { toast } = useToast();
+
+  const canEditWorkspace = hasPerm("workspace.edit");
 
   const [prevInitialTab, setPrevInitialTab] = useState(initialTab);
   const [tab, setTab] = useState(initialTab);
@@ -39,49 +35,94 @@ export function SettingsView({ initialTab = "workspace" }) {
     setTab(initialTab);
   }
 
+  const [loading, setLoading] = useState(true);
+  const [savingWorkspace, setSavingWorkspace] = useState(false);
+  const [savingPrefs, setSavingPrefs] = useState(false);
+
   const [wsName, setWsName] = useState(workspace?.name || "");
   const [wsCity, setWsCity] = useState(workspace?.city || "");
   const [wsPhone, setWsPhone] = useState(workspace?.phone || "");
   const [wsAddress, setWsAddress] = useState(workspace?.address || "");
 
-  const [profileName, setProfileName] = useState(currentUser?.name || "");
-  const [profileEmail, setProfileEmail] = useState(currentUser?.email || "");
-  const [profilePhone, setProfilePhone] = useState(currentUser?.phone || "");
+  const [defaultStatus, setDefaultStatus] = useState(preferences.defaultPropertyStatus || "active");
+  const [pushReminders, setPushReminders] = useState(Boolean(preferences.pushFollowUpReminders));
+  const [showDashboardFollowups, setShowDashboardFollowups] = useState(
+    Boolean(preferences.showDashboardFollowUps),
+  );
 
-  function handleSaveWorkspace(event) {
+  const loadWorkspace = useCallback(async () => {
+    setLoading(true);
+    const res = await apiFetch("/api/workspace");
+    if (res.ok && res.data?.workspace) {
+      const ws = res.data.workspace;
+      setWsName(ws.name || "");
+      setWsCity(ws.city || "");
+      setWsPhone(ws.phone || "");
+      setWsAddress(ws.address || "");
+      setDefaultStatus(ws.defaultPropertyStatus || "active");
+      setPushReminders(Boolean(ws.pushFollowUpReminders));
+      setShowDashboardFollowups(Boolean(ws.showDashboardFollowUps));
+      syncWorkspace(ws);
+    }
+    setLoading(false);
+  }, [syncWorkspace]);
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      loadWorkspace();
+    });
+  }, [loadWorkspace]);
+
+  async function handleSaveWorkspace(event) {
     event.preventDefault();
-    updateWorkspace({
-      name: wsName.trim(),
-      city: wsCity.trim(),
-      phone: wsPhone.trim(),
-      address: wsAddress.trim(),
-    });
-    toast({
-      title: "تنظیمات فضای کاری ذخیره شد",
-      tone: "success",
-    });
+    if (savingWorkspace || !canEditWorkspace) return;
+    setSavingWorkspace(true);
+    try {
+      const res = await apiFetch("/api/workspace", {
+        method: "PATCH",
+        body: {
+          name: wsName.trim(),
+          city: wsCity.trim(),
+          phone: wsPhone.trim(),
+          address: wsAddress.trim(),
+        },
+      });
+      if (!res.ok) {
+        toast({ title: "ذخیره تنظیمات ممکن نشد", description: res.message, tone: "error" });
+        return;
+      }
+      syncWorkspace(res.data.workspace);
+      toast({ title: "تنظیمات فضای کاری ذخیره شد", tone: "success" });
+    } finally {
+      setSavingWorkspace(false);
+    }
   }
 
-  function handleSaveProfile(event) {
-    event.preventDefault();
-    updateProfile({
-      name: profileName.trim(),
-      email: profileEmail.trim(),
-      phone: profilePhone.trim(),
-    });
-    toast({
-      title: "اطلاعات پروفایل به‌روزرسانی شد",
-      tone: "success",
-    });
+  async function handleSavePreference(patch) {
+    if (savingPrefs || !canEditWorkspace) return;
+    setSavingPrefs(true);
+    try {
+      const res = await apiFetch("/api/workspace", {
+        method: "PATCH",
+        body: patch,
+      });
+      if (!res.ok) {
+        toast({ title: "ذخیره ترجیحات ممکن نشد", description: res.message, tone: "error" });
+        return;
+      }
+      const ws = res.data.workspace;
+      setDefaultStatus(ws.defaultPropertyStatus || "active");
+      setPushReminders(Boolean(ws.pushFollowUpReminders));
+      setShowDashboardFollowups(Boolean(ws.showDashboardFollowUps));
+      syncWorkspace(ws);
+      toast({ title: "ترجیحات فضای کاری به‌روزرسانی شد", tone: "success" });
+    } finally {
+      setSavingPrefs(false);
+    }
   }
 
-  function handleResetDemo() {
-    resetDemo();
-    toast({
-      title: "داده‌های نمایشی بازنشانی شد",
-      description: "همه فایل‌ها، مشتریان و پیگیری‌ها به حالت اولیه بازگشتند.",
-      tone: "info",
-    });
+  if (loading) {
+    return <PageLoading label="در حال دریافت تنظیمات فضای کاری..." />;
   }
 
   return (
@@ -115,18 +156,21 @@ export function SettingsView({ initialTab = "workspace" }) {
             <Input
               label="نام دفتر / فضای کاری"
               required
+              disabled={!canEditWorkspace}
               value={wsName}
               onChange={(event) => setWsName(event.target.value)}
             />
             <div className="grid gap-4 sm:grid-cols-2">
               <Input
                 label="شهر"
+                disabled={!canEditWorkspace}
                 value={wsCity}
                 onChange={(event) => setWsCity(event.target.value)}
               />
               <Input
                 label="تلفن دفتر"
                 dir="ltr"
+                disabled={!canEditWorkspace}
                 value={wsPhone}
                 onChange={(event) => setWsPhone(event.target.value)}
               />
@@ -134,14 +178,21 @@ export function SettingsView({ initialTab = "workspace" }) {
             <Textarea
               label="نشانی دفتر"
               rows={2}
+              disabled={!canEditWorkspace}
               value={wsAddress}
               onChange={(event) => setWsAddress(event.target.value)}
             />
-            <div className="flex justify-end pt-2">
-              <Button type="submit" icon={Save}>
-                ذخیره تنظیمات دفتر
-              </Button>
-            </div>
+            {canEditWorkspace ? (
+              <div className="flex justify-end pt-2">
+                <Button type="submit" icon={Save} disabled={savingWorkspace}>
+                  {savingWorkspace ? "در حال ذخیره..." : "ذخیره تنظیمات دفتر"}
+                </Button>
+              </div>
+            ) : (
+              <p className="text-xs text-muted">
+                فقط مالک یا اعضای دارای مجوز ویرایش فضای کاری می‌توانند این اطلاعات را تغییر دهند.
+              </p>
+            )}
           </form>
         </Card>
       ) : null}
@@ -161,34 +212,16 @@ export function SettingsView({ initialTab = "workspace" }) {
             </div>
           </CardHeader>
 
-          <form onSubmit={handleSaveProfile} className="space-y-4">
-            <Input
-              label="نام و نام خانوادگی"
-              required
-              value={profileName}
-              onChange={(event) => setProfileName(event.target.value)}
-            />
+          <div className="space-y-4">
+            <Input label="نام و نام خانوادگی" disabled value={currentUser?.name || ""} />
             <div className="grid gap-4 sm:grid-cols-2">
-              <Input
-                label="ایمیل"
-                type="email"
-                dir="ltr"
-                value={profileEmail}
-                onChange={(event) => setProfileEmail(event.target.value)}
-              />
-              <Input
-                label="شماره موبایل"
-                dir="ltr"
-                value={profilePhone}
-                onChange={(event) => setProfilePhone(event.target.value)}
-              />
+              <Input label="ایمیل" type="email" dir="ltr" disabled value={currentUser?.email || ""} />
+              <Input label="شماره موبایل" dir="ltr" disabled value={currentUser?.phone || ""} />
             </div>
-            <div className="flex justify-end pt-2">
-              <Button type="submit" icon={Save}>
-                ذخیره پروفایل
-              </Button>
-            </div>
-          </form>
+            <p className="text-xs text-muted">
+              ویرایش مستقیم اطلاعات حساب کاربری در نسخه بعدی اضافه خواهد شد.
+            </p>
+          </div>
         </Card>
       ) : null}
 
@@ -198,59 +231,47 @@ export function SettingsView({ initialTab = "workspace" }) {
             <CardHeader>
               <div>
                 <CardTitle>ترجیحات کاری</CardTitle>
-                <CardDescription>تنظیم رفتار اعلان‌ها و ثبت فایل‌های جدید</CardDescription>
+                <CardDescription>
+                  این تنظیمات در پایگاه داده فضای کاری ذخیره می‌شوند.
+                </CardDescription>
               </div>
             </CardHeader>
 
+            <Select
+              label="وضعیت پیش‌فرض هنگام ثبت ملک جدید"
+              disabled={!canEditWorkspace || savingPrefs}
+              value={defaultStatus}
+              onChange={(event) => {
+                const next = event.target.value;
+                setDefaultStatus(next);
+                handleSavePreference({ defaultPropertyStatus: next });
+              }}
+              options={PROPERTY_STATUS_OPTIONS.filter((option) =>
+                ["active", "draft"].includes(option.value),
+              ).map((option) => ({ value: option.value, label: option.label }))}
+            />
+
             <Toggle
-              label="نمایش یادآور پیگیری‌ها در نوار بالا"
-              description="تعداد پیگیری‌های سررسیدشده روی آیکون زنگ نمایش داده شود."
-              checked={Boolean(preferences?.pushFollowUpReminders)}
-              onChange={(checked) => {
-                updatePreferences({ pushFollowUpReminders: checked });
-                toast({ title: "ترجیحات ذخیره شد", tone: "success" });
+              label="نمایش نشان اعلان پیگیری‌های سررسیدشده"
+              description="تعداد پیگیری‌های امروز و عقب‌افتاده در نوار بالایی نمایش داده می‌شود."
+              checked={pushReminders}
+              disabled={!canEditWorkspace || savingPrefs}
+              onChange={(value) => {
+                setPushReminders(value);
+                handleSavePreference({ pushFollowUpReminders: value });
               }}
             />
 
             <Toggle
-              label="نمایش پیگیری‌های امروز در داشبورد"
-              description="کارت یادآور پیگیری‌ها در صفحه اصلی داشبورد فعال باشد."
-              checked={Boolean(preferences?.showDashboardFollowUps)}
-              onChange={(checked) => {
-                updatePreferences({ showDashboardFollowUps: checked });
-                toast({ title: "ترجیحات ذخیره شد", tone: "success" });
+              label="نمایش کارت یادآور پیگیری‌ها در داشبورد"
+              description="بخش پیگیری‌های فوری در صفحه داشبورد فعال بماند."
+              checked={showDashboardFollowups}
+              disabled={!canEditWorkspace || savingPrefs}
+              onChange={(value) => {
+                setShowDashboardFollowups(value);
+                handleSavePreference({ showDashboardFollowUps: value });
               }}
             />
-
-            <div className="border-t border-line pt-4">
-              <Select
-                label="وضعیت پیش‌فرض فایل‌های جدید"
-                value={preferences?.defaultPropertyStatus || "active"}
-                onChange={(event) => {
-                  updatePreferences({ defaultPropertyStatus: event.target.value });
-                  toast({ title: "وضعیت پیش‌فرض ذخیره شد", tone: "success" });
-                }}
-                options={PROPERTY_STATUS_OPTIONS.map((o) => ({
-                  value: o.value,
-                  label: o.label,
-                }))}
-                wrapperClassName="max-w-xs"
-              />
-            </div>
-          </Card>
-
-          <Card className="border-danger-line bg-danger-soft/30 p-5 sm:p-6">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-ink">بازنشانی داده‌های نسخه نمایشی</h3>
-                <p className="mt-1 text-xs leading-6 text-muted">
-                  تغییرات ذخیره‌شده در مرورگر پاک شده و داده‌های نمونه اولیه بارگذاری می‌شوند.
-                </p>
-              </div>
-              <Button variant="secondary" icon={RotateCcw} onClick={handleResetDemo}>
-                بازنشانی داده‌ها
-              </Button>
-            </div>
           </Card>
         </div>
       ) : null}

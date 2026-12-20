@@ -44,13 +44,13 @@ test("Session expiration: detects expired vs active sessions", () => {
   assert.equal(isSessionExpired(null, now), true);
 });
 
-test("Permission catalog and presets: 25 keys and deterministic expansion", () => {
-  assert.equal(ALL_PERMISSION_KEYS.length, 25);
-  assert.equal(DATA_SCOPE_RESOURCES.length, 5);
+test("Permission catalog and presets: 38 keys and deterministic expansion", () => {
+  assert.equal(ALL_PERMISSION_KEYS.length, 38);
+  assert.equal(DATA_SCOPE_RESOURCES.length, 7);
 
   const full = expandPreset("full");
   assert.equal(full.permissions.includes("workspace.edit"), false);
-  assert.equal(full.permissions.length, 24);
+  assert.equal(full.permissions.length, 37);
   assert.equal(full.scopes.reports.manageScope, null);
 
   const standard = expandPreset("standard");
@@ -64,7 +64,7 @@ test("Permission catalog and presets: 25 keys and deterministic expansion", () =
 
 test("Roles: owner has implicit full access; manager and agent have zero implicit permissions", () => {
   const owner = { id: "m-1", workspaceId: "ws-1", role: "owner", status: "active" };
-  assert.equal(resolveActorPermissions(owner).size, 25);
+  assert.equal(resolveActorPermissions(owner).size, 38);
   assert.equal(hasPermission(owner, "workspace.edit"), true);
   assert.equal(getEffectiveScope(owner, "properties").manageScope, "workspace");
 

@@ -87,6 +87,59 @@ enum InteractionType {
   note
 }
 
+enum PersonRole {
+  buyer
+  seller
+  tenant
+}
+
+enum CustomerRoleSource {
+  manual
+  inferred
+}
+
+enum PropertyRelationshipType {
+  legal_owner
+  seller
+  landlord
+  representative
+  agency_listing
+}
+
+enum VisitStatus {
+  scheduled
+  completed
+  cancelled
+  no_show
+}
+
+enum VisitInterestLevel {
+  none
+  low
+  medium
+  high
+}
+
+enum VisitDecision {
+  liked
+  considering
+  rejected
+}
+
+enum TransactionStatus {
+  pending
+  completed
+  cancelled
+}
+
+enum TransactionPartyRole {
+  buyer
+  seller
+  landlord
+  tenant
+  representative
+}
+
 model User {
   id           String    @id @default(cuid())
   name         String
@@ -154,6 +207,14 @@ model Workspace {
   propertyShares PropertyShare[]
   propertyViews  PropertyView[]
   activities     ActivityLog[]
+
+  customerRoles          CustomerRole[]
+  customerPhones         CustomerPhone[]
+  propertyRelationships  PropertyRelationship[]
+  propertyVisits         PropertyVisit[]
+  propertyVisitItems     PropertyVisitItem[]
+  propertyTransactions   PropertyTransaction[]
+  transactionParties     PropertyTransactionParty[]
 }
 
 model WorkspaceMember {
@@ -183,6 +244,8 @@ model WorkspaceMember {
   interactions       CustomerInteraction[]       @relation("InteractionActor")
   createdShares      PropertyShare[]             @relation("ShareCreator")
   activities         ActivityLog[]               @relation("ActivityActor")
+  visits             PropertyVisit[]             @relation("VisitAgent")
+  transactions       PropertyTransaction[]       @relation("TransactionAgent")
 
   @@unique([workspaceId, userId])
   @@unique([workspaceId, invitedEmail])
@@ -256,8 +319,11 @@ model Property {
   images       PropertyImage[]
   shares       PropertyShare[]
   views        PropertyView[]
-  followups    FollowUp[]
-  interactions CustomerInteraction[]
+  followups          FollowUp[]
+  interactions       CustomerInteraction[]
+  relationships      PropertyRelationship[]
+  visitItems         PropertyVisitItem[]
+  transactions       PropertyTransaction[]
 
   @@unique([workspaceId, code])
   @@unique([workspaceId, id])
@@ -280,36 +346,47 @@ model PropertyImage {
 }
 
 model Customer {
-  id            String         @id @default(cuid())
-  workspaceId   String
-  agentId       String?
-  name          String
-  phone         String
-  email         String?
-  status        CustomerStatus @default(active)
-  priority      Priority       @default(medium)
-  source        String         @default("ثبت دستی")
-  tags          String[]       @default([])
-  notes         String         @default("")
-  lastContactAt DateTime       @default(now())
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+  id              String         @id @default(cuid())
+  workspaceId     String
+  agentId         String?
+  name            String
+  phone           String
+  phoneNormalized String?
+  email           String?
+  status          CustomerStatus @default(active)
+  priority        Priority       @default(medium)
+  source          String         @default("ثبت دستی")
+  tags            String[]       @default([])
+  notes           String         @default("")
+  lastContactAt   DateTime       @default(now())
+  archivedAt      DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
 
-  workspace    Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  agent        WorkspaceMember?      @relation("CustomerAgent", fields: [agentId], references: [id], onDelete: SetNull)
-  requirements CustomerRequirement?
-  interactions CustomerInteraction[]
-  followups    FollowUp[]
+  workspace             Workspace                  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  agent                 WorkspaceMember?           @relation("CustomerAgent", fields: [agentId], references: [id], onDelete: SetNull)
+  requirements          CustomerRequirement[]
+  interactions          CustomerInteraction[]
+  followups             FollowUp[]
+  roles                 CustomerRole[]
+  extraPhones           CustomerPhone[]
+  propertyRelationships PropertyRelationship[]
+  visits                PropertyVisit[]
+  transactionParties    PropertyTransactionParty[]
 
   @@unique([workspaceId, id])
   @@index([workspaceId, status, priority])
   @@index([workspaceId, agentId])
   @@index([workspaceId, phone])
+  @@index([workspaceId, phoneNormalized])
+  @@index([workspaceId, archivedAt])
 }
 
 model CustomerRequirement {
   id             String       @id @default(cuid())
-  customerId     String       @unique
+  customerId     String
+  title          String       @default("")
+  isPrimary      Boolean      @default(false)
   dealType       DealType
   propertyType   PropertyType
   budgetMax      BigInt?
@@ -320,11 +397,172 @@ model CustomerRequirement {
   minBedrooms    Int          @default(0)
   mustHave       String[]     @default([])
   note           String       @default("")
+  createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
   customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
 
+  @@index([customerId])
   @@index([dealType, propertyType])
+}
+
+model CustomerRole {
+  id          String             @id @default(cuid())
+  workspaceId String
+  customerId  String
+  role        PersonRole
+  source      CustomerRoleSource @default(manual)
+  createdAt   DateTime           @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  customer  Customer  @relation(fields: [workspaceId, customerId], references: [workspaceId, id], onDelete: Cascade)
+
+  @@unique([customerId, role])
+  @@index([workspaceId, role])
+  @@index([workspaceId, customerId])
+}
+
+model CustomerPhone {
+  id              String   @id @default(cuid())
+  workspaceId     String
+  customerId      String
+  phone           String
+  phoneNormalized String
+  label           String   @default("")
+  notes           String   @default("")
+  createdAt       DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  customer  Customer  @relation(fields: [workspaceId, customerId], references: [workspaceId, id], onDelete: Cascade)
+
+  @@index([workspaceId, customerId])
+  @@index([workspaceId, phoneNormalized])
+}
+
+model PropertyRelationship {
+  id               String                   @id @default(cuid())
+  workspaceId      String
+  propertyId       String
+  customerId       String
+  relationshipType PropertyRelationshipType
+  sharePercent     Int?
+  isPrimary        Boolean                  @default(false)
+  notes            String                   @default("")
+  startedAt        DateTime                 @default(now())
+  endedAt          DateTime?
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  property  Property  @relation(fields: [workspaceId, propertyId], references: [workspaceId, id], onDelete: Cascade)
+  customer  Customer  @relation(fields: [workspaceId, customerId], references: [workspaceId, id], onDelete: Restrict)
+
+  @@index([workspaceId, propertyId, endedAt])
+  @@index([workspaceId, customerId, endedAt])
+  @@index([workspaceId, relationshipType])
+}
+
+model PropertyVisit {
+  id                 String      @id @default(cuid())
+  workspaceId        String
+  customerId         String
+  agentId            String?
+  visitedAt          DateTime    @default(now())
+  status             VisitStatus @default(scheduled)
+  overallFeedback    String      @default("")
+  privateNotes       String      @default("")
+  requestKey         String?
+  cancelledAt        DateTime?
+  cancellationReason String?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  workspace Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  customer  Customer            @relation(fields: [workspaceId, customerId], references: [workspaceId, id], onDelete: Restrict)
+  agent     WorkspaceMember?    @relation("VisitAgent", fields: [agentId], references: [id], onDelete: SetNull)
+  items     PropertyVisitItem[]
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, requestKey])
+  @@index([workspaceId, customerId, visitedAt])
+  @@index([workspaceId, agentId, status])
+}
+
+model PropertyVisitItem {
+  id            String             @id @default(cuid())
+  workspaceId   String
+  visitId       String
+  propertyId    String
+  interestLevel VisitInterestLevel @default(none)
+  decision      VisitDecision      @default(considering)
+  feedback      String             @default("")
+  privateNotes  String             @default("")
+  nextStep      String             @default("")
+  sortOrder     Int                @default(0)
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  visit     PropertyVisit @relation(fields: [workspaceId, visitId], references: [workspaceId, id], onDelete: Cascade)
+  property  Property      @relation(fields: [workspaceId, propertyId], references: [workspaceId, id], onDelete: Restrict)
+  followups FollowUp[]
+
+  @@unique([visitId, propertyId])
+  @@unique([workspaceId, id])
+  @@index([workspaceId, propertyId])
+  @@index([workspaceId, visitId, sortOrder])
+}
+
+model PropertyTransaction {
+  id               String            @id @default(cuid())
+  workspaceId      String
+  propertyId       String
+  agentId          String?
+  dealType         DealType
+  status           TransactionStatus @default(pending)
+  transactionDate  DateTime          @default(now())
+  finalPrice       BigInt?
+  finalDeposit     BigInt?
+  finalMonthlyRent BigInt?
+  commissionAmount BigInt?
+  contractRef      String?
+  notes            String            @default("")
+  completedAt      DateTime?
+  cancelledAt      DateTime?
+  reversedAt       DateTime?
+  reversalReason   String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  workspace Workspace                  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  property  Property                   @relation(fields: [workspaceId, propertyId], references: [workspaceId, id], onDelete: Restrict)
+  agent     WorkspaceMember?           @relation("TransactionAgent", fields: [agentId], references: [id], onDelete: SetNull)
+  parties   PropertyTransactionParty[]
+
+  @@unique([workspaceId, id])
+  @@index([workspaceId, propertyId, status])
+  @@index([workspaceId, status, transactionDate])
+  @@index([workspaceId, agentId])
+}
+
+model PropertyTransactionParty {
+  id            String               @id @default(cuid())
+  workspaceId   String
+  transactionId String
+  customerId    String
+  role          TransactionPartyRole
+  isPrimary     Boolean              @default(false)
+  sharePercent  Int?
+  notes         String               @default("")
+  createdAt     DateTime             @default(now())
+
+  workspace   Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  transaction PropertyTransaction @relation(fields: [workspaceId, transactionId], references: [workspaceId, id], onDelete: Cascade)
+  customer    Customer            @relation(fields: [workspaceId, customerId], references: [workspaceId, id], onDelete: Restrict)
+
+  @@unique([transactionId, customerId, role])
+  @@index([workspaceId, customerId, role])
+  @@index([workspaceId, transactionId])
 }
 
 model CustomerInteraction {
@@ -353,6 +591,7 @@ model FollowUp {
   workspaceId String
   customerId  String
   propertyId  String?
+  visitItemId String?
   assigneeId  String?
   title       String
   type        FollowUpType   @default(call)
@@ -365,13 +604,16 @@ model FollowUp {
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
 
-  workspace Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  customer  Customer         @relation(fields: [workspaceId, customerId], references: [workspaceId, id], onDelete: Cascade)
-  property  Property?        @relation(fields: [propertyId], references: [id], onDelete: SetNull)
-  assignee  WorkspaceMember? @relation("FollowupAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  workspace Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  customer  Customer           @relation(fields: [workspaceId, customerId], references: [workspaceId, id], onDelete: Cascade)
+  property  Property?          @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+  visitItem PropertyVisitItem? @relation(fields: [visitItemId], references: [id], onDelete: SetNull)
+  assignee  WorkspaceMember?   @relation("FollowupAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, status, dueDate])
   @@index([workspaceId, assigneeId, status])
+  @@index([workspaceId, customerId])
+  @@index([workspaceId, visitItemId])
 }
 
 model PropertyShare {
